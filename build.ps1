@@ -13,7 +13,7 @@ try {
     }
 
     $sdkPath = Join-Path $PSScriptRoot 'URnetworkSdk.dll'
-    $sdkHash = '30BFEFB30AF5DB1D0BC3C141FE41BA5136CD2489737921925282C09CFED7523C'
+    $sdkHash = 'DB6A32F4A17DEBD5A58A7D7BA7362558B34896790109CC09712E3CD0C4F91C59'
     if ((Get-FileHash -LiteralPath $sdkPath -Algorithm SHA256).Hash -ne $sdkHash) {
         throw 'SDK 文件与此版本固定的官方 DLL 不一致。'
     }

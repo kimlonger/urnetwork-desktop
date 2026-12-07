@@ -16,7 +16,7 @@ import (
 	"unsafe"
 )
 
-const appVersion = "0.6.6"
+const appVersion = "0.6.8"
 
 var logFile *os.File
 

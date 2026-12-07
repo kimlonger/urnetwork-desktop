@@ -101,21 +101,23 @@ func (d *desktop) paint() {
 	const x = 194
 	switch d.page {
 	case pageHome:
-		d.card(dc, x, 110, right, 320)
+		d.card(dc, x, 110, right, 326)
 		fill(dc, d.rect(x+20, 222, right-20, 223), d.palette.border)
-		d.card(dc, x, 328, right, 421)
+		d.card(dc, x, 334, right, 484)
+		fill(dc, d.rect(x+20, 428, right-20, 429), d.palette.border)
 		half := (right - x - 16) / 2
-		d.card(dc, x, 424, x+half, 514)
-		d.card(dc, x+half+16, 424, right, 514)
-		d.card(dc, x, 527, right, h-20)
-		d.paintGraph(dc, x+20, 576, right-20, h-38)
+		d.card(dc, x, 492, x+half, 566)
+		d.card(dc, x+half+16, 492, right, 566)
+		d.card(dc, x, 577, right, h-20)
+		d.paintGraph(dc, x+20, 621, right-20, h-38)
 	case pageRules:
 		if d.advanced || d.showBuiltins {
 			d.card(dc, x, 107, right, h-19)
 		} else {
 			half := (right - x - 16) / 2
-			d.card(dc, x, 107, x+half, h-49)
-			d.card(dc, x+half+16, 107, right, h-49)
+			d.card(dc, x, 107, x+half, h-144)
+			d.card(dc, x+half+16, 107, right, h-144)
+			d.card(dc, x, h-136, right, h-19)
 		}
 	case pageLogs:
 		d.card(dc, x, 111, right, h-19)
@@ -213,7 +215,7 @@ func (d *desktop) colorControl(dc, hwnd uintptr) uintptr {
 		brush, color = d.palette.side, 0xffffff
 	case idPageTitle, idPageSubtitle, idPortsStatus:
 		brush = d.palette.canvas
-	case idCountryStatus, idExitCaption, idChosenExit, idTrafficTotal, idTrafficLabel, idHint, idWebEmpty, idIPEmpty:
+	case idCountryStatus, idExitCaption, idChosenExit, idQualityLabel, idQualityHint, idTrafficTotal, idTrafficLabel, idHint, idWebEmpty, idIPEmpty:
 		color = mutedInk
 	case idDownload:
 		color = downloadInk
@@ -228,7 +230,7 @@ func (d *desktop) colorControl(dc, hwnd uintptr) uintptr {
 	case idLogText:
 		brush = d.palette.sky
 	case idDirectStatus:
-		brush, color = d.palette.canvas, blueInk
+		brush, color = d.palette.white, blueInk
 	}
 	if d.controlIDs[hwnd] == idPageSubtitle {
 		color = mutedInk

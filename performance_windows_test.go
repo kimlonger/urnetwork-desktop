@@ -99,3 +99,25 @@ func TestSpeedFallbackOnlyOnConnectionFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomaticProfileSupportsNewSDKDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		json string
+		want bool
+	}{
+		{"new default", `{"window_type":"auto","window_size":null,"allow_direct":false,"post_quantum_encryption":true}`, true},
+		{"explicit legacy auto", `{"window_type":"auto","allow_direct":false,"post_quantum_encryption":false}`, true},
+		{"unset window is auto", `{}`, true},
+		{"null default", `null`, true},
+		{"speed is not auto", `{"window_type":"speed","allow_direct":false}`, false},
+		{"direct must stay off", `{"window_type":"auto","allow_direct":true}`, false},
+		{"malformed", `{"window_type":`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validAutomaticProfile(tc.json); got != tc.want {
+				t.Fatalf("validAutomaticProfile() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

@@ -23,6 +23,8 @@ type workerEvent struct {
 	Value   string
 	SDK     *sdkConnectionStatus `json:",omitempty"`
 	Exit    *exitObservation     `json:",omitempty"`
+	Quality *exitQuality         `json:",omitempty"`
+	Speed   *float64             `json:",omitempty"`
 	Traffic *trafficSample       `json:",omitempty"`
 }
 
@@ -120,6 +122,36 @@ func runWorker(ctx context.Context, stop context.CancelFunc, lines *bufio.Scanne
 		}
 	}
 	defer clearProbe()
+	type qualityResult struct {
+		ctx     context.Context
+		quality exitQuality
+		err     error
+	}
+	qualityResults := make(chan qualityResult)
+	var qualityCtx context.Context
+	var cancelQuality context.CancelFunc
+	clearQuality := func() {
+		if cancelQuality != nil {
+			cancelQuality()
+			qualityCtx, cancelQuality = nil, nil
+		}
+	}
+	defer clearQuality()
+	type speedResult struct {
+		ctx  context.Context
+		rate float64
+		err  error
+	}
+	speedResults := make(chan speedResult)
+	var speedCtx context.Context
+	var cancelSpeed context.CancelFunc
+	clearSpeed := func() {
+		if cancelSpeed != nil {
+			cancelSpeed()
+			speedCtx, cancelSpeed = nil, nil
+		}
+	}
+	defer clearSpeed()
 
 	var restore func() error
 	defer func() {
@@ -152,6 +184,28 @@ func runWorker(ctx context.Context, stop context.CancelFunc, lines *bufio.Scanne
 				} else {
 					log.Printf("出口检测地区：%s", result.exit.Country)
 					sendWorkerEvent(workerEvent{Kind: "probe", Exit: &result.exit})
+				}
+			}
+			continue
+		case result := <-qualityResults:
+			if result.ctx == qualityCtx {
+				clearQuality()
+				if result.err != nil {
+					log.Print("IPPure 住宅类型检测失败。")
+					sendWorkerEvent(workerEvent{Kind: "quality-error"})
+				} else {
+					sendWorkerEvent(workerEvent{Kind: "quality", Quality: &result.quality})
+				}
+			}
+			continue
+		case result := <-speedResults:
+			if result.ctx == speedCtx {
+				clearSpeed()
+				if result.err != nil {
+					log.Print("出口测速未完成。")
+					sendWorkerEvent(workerEvent{Kind: "speed-error"})
+				} else {
+					sendWorkerEvent(workerEvent{Kind: "speed", Speed: &result.rate})
 				}
 			}
 			continue
@@ -200,6 +254,8 @@ func runWorker(ctx context.Context, stop context.CancelFunc, lines *bufio.Scanne
 				continue
 			}
 			clearProbe()
+			clearQuality()
+			clearSpeed()
 			lastStatus = sdkConnectionStatus{}
 			active.exitGeneration.Add(1)
 			active.closeTunnels(ur)
@@ -220,6 +276,36 @@ func runWorker(ctx context.Context, stop context.CancelFunc, lines *bufio.Scanne
 					case <-attempt.Done():
 					}
 				}(probeCtx)
+			}
+		case "quality":
+			if connection == nil || !lastStatus.connected() {
+				sendWorkerEvent(workerEvent{Kind: "quality-error"})
+				continue
+			}
+			if qualityCtx == nil {
+				qualityCtx, cancelQuality = context.WithCancel(ctx)
+				go func(attempt context.Context) {
+					quality, err := probeExitQuality(attempt, connection.dial)
+					select {
+					case qualityResults <- qualityResult{ctx: attempt, quality: quality, err: err}:
+					case <-attempt.Done():
+					}
+				}(qualityCtx)
+			}
+		case "speed":
+			if connection == nil || !lastStatus.connected() {
+				sendWorkerEvent(workerEvent{Kind: "speed-error"})
+				continue
+			}
+			if speedCtx == nil {
+				speedCtx, cancelSpeed = context.WithCancel(ctx)
+				go func(attempt context.Context) {
+					rate, err := probeExitSpeed(attempt, connection.dial)
+					select {
+					case speedResults <- speedResult{ctx: attempt, rate: rate, err: err}:
+					case <-attempt.Done():
+					}
+				}(speedCtx)
 			}
 		case "browser":
 			if err := launchBrowserAt(address); err != nil {

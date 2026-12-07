@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -295,12 +296,25 @@ func sameConfig(a, b config) bool {
 	return true
 }
 
+func routingCheckTarget(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if strings.Contains(value, "://") {
+		parsed, err := url.Parse(value)
+		if err != nil || parsed.User != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+			return "", errors.New("invalid website URL")
+		}
+		value = parsed.Host
+	}
+	host, _, err := destination(value, "443")
+	return host, err
+}
+
 func (d *desktop) testRule() {
 	d.matchedRuleKey, d.matchedReason = "", ""
 	enable(d.controls[idOpenMatchedRule], false)
-	host, _, err := destination(strings.TrimSpace(getText(d.controls[idTestInput])), "443")
+	host, err := routingCheckTarget(getText(d.controls[idTestInput]))
 	if err != nil {
-		setText(d.controls[idRuleStatus], "请输入有效的域名或 IP。")
+		setText(d.controls[idRuleStatus], "请输入有效的网址、域名或 IP。")
 		return
 	}
 	p, err := d.rules.compile(d.geo)
@@ -314,7 +328,7 @@ func (d *desktop) testRule() {
 		return
 	}
 	name := d.ruleScope()
-	if name == "" {
+	if name == "" || !d.advanced {
 		name = "auto"
 	}
 	route, reason, target := p.match(name, host)

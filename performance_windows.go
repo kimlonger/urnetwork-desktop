@@ -81,11 +81,26 @@ func (s *sdk) useSpeedProfile() error {
 func (s *sdk) useAutoProfile() error {
 	s.call("device_set_performance_profile", s.device, 0)
 	ptr := s.call("device_get_performance_profile", s.device)
-	if ptr != 0 {
-		s.call("free_string", ptr)
-		return errors.New("无法确认自动模式，已停止启动")
+	if ptr == 0 {
+		// Older SDKs returned no profile for their automatic default.
+		return nil
 	}
-	return nil
+	defer s.call("free_string", ptr)
+	if validAutomaticProfile(copyCString(ptr)) {
+		return nil
+	}
+	return errors.New("无法确认自动模式，已停止启动")
+}
+
+// Newer SDKs return an explicit automatic default with post-quantum
+// encryption enabled. Accept either encryption setting, but never silently
+// enable direct peer connections or accept a non-automatic profile.
+func validAutomaticProfile(value string) bool {
+	var profile *sdkPerformanceProfile
+	if err := json.Unmarshal([]byte(value), &profile); err != nil {
+		return false
+	}
+	return profile == nil || ((profile.WindowType == "" || profile.WindowType == "auto") && !profile.AllowDirect)
 }
 
 func shouldFallbackFromSpeed(enabled bool, status sdkConnectionStatus) bool {

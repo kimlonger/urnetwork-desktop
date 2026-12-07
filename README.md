@@ -4,7 +4,9 @@
 
 ## 使用
 
-当前源码版本为 v0.6.6。从 [GitHub 发布页](https://github.com/kimlonger/urnetwork-desktop/releases/latest)下载 Windows x64 版 EXE，或按下方说明从源码构建。EXE 可以直接双击，已有访客身份和分流设置会继续使用。具体用法见[使用说明](README-Start.md)。
+当前源码为 v0.6.8 测试版，可从 [v0.6.8 测试版发布页](https://github.com/kimlonger/urnetwork-desktop/releases/tag/v0.6.8)下载 Windows x64 版 EXE，或按下方说明从源码构建。已有访客身份和分流设置会继续使用，具体用法见[使用说明](README-Start.md)。
+
+住宅类型与速度取决于实际出口；本版本提供检测功能，但不保证住宅 IP 或与 URnetwork 桌面 VPN 相同的速度。若 Windows 已启用其他系统代理，程序默认不接管系统代理。
 
 ## 构建
 
@@ -22,5 +24,5 @@
 
 ## 第三方组件
 
-- 本仓库附带 URnetwork 官方 Windows SDK `2026.11.16-1100716180` 的原版 x64 DLL。SDK 及其依赖的许可见 [SDK-Licenses.json](SDK-Licenses.json)，对应源码版本为 [SDK](https://github.com/urnetwork/sdk/tree/7e4e407d2b54fb55ac13a02a919bf8217717b810) 和 [Connect](https://github.com/urnetwork/connect/tree/57a0909af0402d959cb02b095c58202fa192399a)。官方 SDK 下载见[上游发布页](https://github.com/urnetwork/build/releases/tag/v2026.11.16-1100716180)。
+- 本仓库附带 URnetwork 官方 Windows SDK `2026.12.6-1117866130` 的原版 x64 DLL。SDK 及其依赖的许可见 [SDK-Licenses.json](SDK-Licenses.json)，对应源码版本为 [SDK](https://github.com/urnetwork/sdk/tree/6d13918c02a5c84a9aecf7fc03f66dc239607257) 和 [Connect](https://github.com/urnetwork/connect/tree/69863b478fabddf2470112ffd83d0773431462c0)。官方 SDK 下载见[上游发布页](https://github.com/urnetwork/build/releases/tag/v2026.12.6-1117866130)。
 - 国内域名和网段从 [MetaCubeX 规则库](https://github.com/MetaCubeX/meta-rules-dat) 提取为可编辑的 `cn-domain.list` 和 `cn-ip.list`，随附[规则数据许可](CN-rule-lists-LICENSE.txt)。

@@ -95,6 +95,11 @@ const (
 	idReconnect
 	idOpenMatchedRule
 	idSpeedMode
+	idQualityLabel
+	idQualityHint
+	idCheckQuality
+	idQuickTestLabel
+	idSpeedTest
 )
 
 const (
@@ -142,6 +147,8 @@ type desktop struct {
 	traffic                                                           trafficSample
 	history                                                           [60]trafficSample
 	exit                                                              exitObservation
+	quality                                                           *exitQuality
+	speedSample                                                       *float64
 	lastExitProbe                                                     time.Time
 	exitVerifiedAt                                                    time.Time
 	exitProbeFailed, exitCurrent                                      bool
@@ -152,7 +159,8 @@ type desktop struct {
 	logSize                                                           int64
 	countries                                                         []exitCountry
 	wanted                                                            exitCountry
-	refreshing, probing, switching                                    bool
+	refreshing, probing, switching, qualityBusy, qualityFailed        bool
+	speedBusy, speedFailed                                            bool
 	speedMode                                                         bool
 	worker                                                            *proxyWorker
 	ready, stopping, closing, systemBusy, systemOn                    bool
@@ -230,7 +238,7 @@ func (d *desktop) buildControls() error {
 		style, extra uintptr
 	}{
 		{idTitle, "STATIC", "网络代理", 0, 0},
-		{idState, "STATIC", "已停止", 0, 0},
+		{idState, "STATIC", "代理未启动", 0, 0},
 		{idConnect, "BUTTON", "启动代理", button, 0},
 		{idSystem, "BUTTON", "使用系统代理", button | 3, 0},
 		{idBrowser, "BUTTON", "打开独立浏览器", button, 0},
@@ -241,7 +249,12 @@ func (d *desktop) buildControls() error {
 		{idCheckExit, "BUTTON", "刷新出口", button, 0},
 		{idReconnect, "BUTTON", "重连当前地区", button, 0},
 		{idCountryStatus, "STATIC", "", 0, 0},
-		{idSpeedMode, "BUTTON", "速度优先（单出口，停止后可切换）", button | 3, 0},
+		{idSpeedMode, "BUTTON", "速度优先：单出口（后量子加密关闭）", button | 3, 0},
+		{idQualityLabel, "STATIC", "IPPure：尚未检测", 0, 0},
+		{idQualityHint, "STATIC", "仅代表本次检测；其他网站可能使用不同出口。", 0, 0},
+		{idCheckQuality, "BUTTON", "检测住宅类型", button, 0},
+		{idQuickTestLabel, "STATIC", "检查网站分流", 0, 0},
+		{idSpeedTest, "BUTTON", "出口测速", button, 0},
 		{idRulesTab, "BUTTON", "分流规则", button, 0},
 		{idLogsTab, "BUTTON", "运行日志", button, 0},
 		{idHomeTab, "BUTTON", "连接概览", button, 0},
@@ -326,7 +339,7 @@ func (d *desktop) buildControls() error {
 	send(d.controls[idRuleTarget], 0xc5, 254, 0) // EM_SETLIMITTEXT
 	send(d.controls[idTestInput], 0xc5, 2048, 0)
 	sendMessage.Call(d.controls[idRuleTarget], 0x1501, 1, uintptr(unsafe.Pointer(wide("输入域名、地址或网段"))))
-	sendMessage.Call(d.controls[idTestInput], 0x1501, 1, uintptr(unsafe.Pointer(wide("输入域名或 IP，例如 chatgpt.com"))))
+	sendMessage.Call(d.controls[idTestInput], 0x1501, 1, uintptr(unsafe.Pointer(wide("输入网址、域名或 IP，例如 chatgpt.com"))))
 	sendMessage.Call(d.controls[idWebInput], 0x1501, 1, uintptr(unsafe.Pointer(wide("域名或网址，如 example.com"))))
 	sendMessage.Call(d.controls[idIPInput], 0x1501, 1, uintptr(unsafe.Pointer(wide("IP 或网段，如 192.0.2.0/24"))))
 	send(d.controls[idWebInput], 0xc5, 2048, 0)
@@ -377,18 +390,22 @@ func (d *desktop) layout(width, height int) {
 	place(idCountryApply, right-114, 230, 93, 35)
 	place(idCountryStatus, x+21, 277, body-42, 24)
 	place(idSpeedMode, x+21, 298, body-42, 20)
-	place(idExitCaption, x+20, 340, body-166, 22)
-	place(idExitIP, x+20, 363, body-151, 32)
-	place(idChosenExit, x+20, 397, body-160, 21)
-	place(idCheckExit, right-116, 342, 94, 29)
-	place(idReconnect, right-136, 378, 114, 29)
+	place(idExitCaption, x+20, 348, body-166, 22)
+	place(idExitIP, x+20, 371, body-151, 32)
+	place(idChosenExit, x+20, 404, body-160, 21)
+	place(idCheckExit, right-116, 350, 94, 29)
+	place(idReconnect, right-136, 387, 114, 29)
+	place(idQualityLabel, x+20, 439, body-172, 22)
+	place(idQualityHint, x+20, 462, body-40, 20)
+	place(idCheckQuality, right-136, 435, 114, 30)
 	metric := (body - 16) / 2
-	place(idDownloadLabel, x+20, 441, metric-35, 22)
-	place(idDownload, x+20, 466, metric-35, 33)
-	place(idUploadLabel, x+metric+36, 441, metric-35, 22)
-	place(idUpload, x+metric+36, 466, metric-35, 33)
-	place(idTrafficLabel, x+20, 544, 140, 22)
-	place(idTrafficTotal, right-294, 544, 275, 22)
+	place(idSpeedTest, x+metric-127, 499, 107, 29)
+	place(idDownloadLabel, x+20, 505, metric-175, 22)
+	place(idDownload, x+20, 529, metric-35, 33)
+	place(idUploadLabel, x+metric+36, 505, metric-35, 22)
+	place(idUpload, x+metric+36, 529, metric-35, 33)
+	place(idTrafficLabel, x+20, 592, 140, 22)
+	place(idTrafficTotal, right-294, 592, 275, 22)
 	place(idAdvanced, right-119, 37, 119, 34)
 	place(idBuiltins, right-248, 37, 119, 34)
 	place(idBuiltinGroup, x+18, 125, 170, 260)
@@ -411,18 +428,18 @@ func (d *desktop) layout(width, height int) {
 	place(idPortsReset, x+140, 477, 130, 35)
 	place(idPortsStatus, x+20, 532, body-40, 50)
 	panel := (body - 16) / 2
-	directListHeight := max(100, h-326)
+	directListHeight := max(100, h-410)
 	for index, ids := range [][5]int{{idWebLabel, idWebInput, idWebAdd, idWebList, idWebRemove}, {idIPLabel, idIPInput, idIPAdd, idIPList, idIPRemove}} {
 		left := x + index*(panel+16) + 17
 		place(ids[0], left, 130, panel-34, 25)
 		place(ids[1], left, 169, panel-130, 33)
 		place(ids[2], left+panel-122, 167, 88, 36)
 		place(ids[3], left, 220, panel-34, directListHeight)
-		place(ids[4], left, h-93, 92, 34)
+		place(ids[4], left, h-181, 92, 34)
 		empty := [...]int{idWebEmpty, idIPEmpty}[index]
 		place(empty, left, 220+directListHeight/2-13, panel-34, 26)
 	}
-	place(idDirectStatus, x+2, h-41, body-4, 24)
+	place(idDirectStatus, x+120, h-174, panel-144, 24)
 	place(idRuleScope, right-195, 125, 174, 230)
 	place(idHint, x+20, 172, body-40, 24)
 	place(idRuleList, x+20, 208, body-40, max(60, h-380))
@@ -437,6 +454,12 @@ func (d *desktop) layout(width, height int) {
 	place(idTest, right-139, h-105, 119, 34)
 	place(idRuleStatus, x+20, h-54, body-172, 28)
 	place(idOpenMatchedRule, right-139, h-62, 119, 34)
+	if d.page == pageRules && !d.advanced && !d.showBuiltins {
+		place(idQuickTestLabel, x+20, h-123, body-40, 24)
+		place(idTestInput, x+20, h-94, body-168, 31)
+		place(idTest, right-139, h-95, 119, 34)
+		place(idRuleStatus, x+20, h-53, body-40, 28)
+	}
 	place(idLogFolder, right-148, 36, 148, 35)
 	place(idLogText, x+15, 128, body-30, h-153)
 	d.invalidate()
@@ -448,10 +471,11 @@ func (d *desktop) selectPage(page int) {
 		visible bool
 		ids     []int
 	}{
-		{page == pageHome, []int{idState, idConnect, idSystem, idBrowser, idCountryLabel, idCountry, idRefresh, idCountryApply, idCheckExit, idReconnect, idCountryStatus, idSpeedMode, idExitIP, idExitCaption, idChosenExit, idDownloadLabel, idDownload, idUploadLabel, idUpload, idTrafficLabel, idTrafficTotal}},
+		{page == pageHome, []int{idState, idConnect, idSystem, idBrowser, idCountryLabel, idCountry, idRefresh, idCountryApply, idCheckExit, idReconnect, idCountryStatus, idSpeedMode, idExitIP, idExitCaption, idChosenExit, idQualityLabel, idQualityHint, idCheckQuality, idSpeedTest, idDownloadLabel, idDownload, idUploadLabel, idUpload, idTrafficLabel, idTrafficTotal}},
 		{page == pageRules, []int{idAdvanced, idBuiltins}},
-		{page == pageRules && d.advanced && !d.showBuiltins, []int{idHint, idRuleList, idRuleTarget, idAction, idNewRule, idSave, idDelete, idUp, idDown, idTestInput, idTest, idOpenMatchedRule, idRuleStatus, idRuleScope}},
-		{page == pageRules && !d.advanced && !d.showBuiltins, []int{idWebLabel, idWebInput, idWebAdd, idWebList, idWebRemove, idIPLabel, idIPInput, idIPAdd, idIPList, idIPRemove, idDirectStatus}},
+		{page == pageRules && d.advanced && !d.showBuiltins, []int{idHint, idRuleList, idRuleTarget, idAction, idNewRule, idSave, idDelete, idUp, idDown, idOpenMatchedRule, idRuleScope}},
+		{page == pageRules && !d.advanced && !d.showBuiltins, []int{idWebLabel, idWebInput, idWebAdd, idWebList, idWebRemove, idIPLabel, idIPInput, idIPAdd, idIPList, idIPRemove, idDirectStatus, idQuickTestLabel}},
+		{page == pageRules && !d.showBuiltins, []int{idTestInput, idTest, idRuleStatus}},
 		{page == pageRules && d.showBuiltins, []int{idBuiltinGroup, idBuiltinSearch, idBuiltinFind, idBuiltinList, idBuiltinPrev, idBuiltinNext, idBuiltinCount, idBuiltinAction, idBuiltinSave, idBuiltinStatus}},
 		{page == pageLogs, []int{idLogText, idLogFolder}},
 		{page == pagePorts, []int{idPortsSave, idPortsReset, idPortsStatus, idPortAutoLabel, idPortAutoHelp, idPortAuto, idPortDirectLabel, idPortDirectHelp, idPortDirect, idPortProxyLabel, idPortProxyHelp, idPortProxy}},
@@ -463,7 +487,7 @@ func (d *desktop) selectPage(page int) {
 	}
 	d.showDirectEmpty()
 	titles := []string{"连接概览", "分流规则", "运行日志", "代理端口"}
-	subtitles := []string{"查看连接、出口和通过本地代理的流量。", "以下规则优先匹配。网站包含子域，IP 规则匹配连接中的 IP 地址。", "最新日志在上方。完整日志保存在本机。", "代理地址为 127.0.0.1。系统代理使用自动分流端口。"}
+	subtitles := []string{"查看连接、出口和流量；可选择是否使用系统代理。", "以下规则优先匹配。网站包含子域，IP 规则匹配连接中的 IP 地址。", "最新日志在上方。完整日志保存在本机。", "代理地址为 127.0.0.1。系统代理使用自动分流端口。"}
 	setText(d.controls[idPageTitle], titles[page])
 	setText(d.controls[idPageSubtitle], subtitles[page])
 	if page == pageRules {
@@ -480,7 +504,11 @@ func (d *desktop) selectPage(page int) {
 		setText(d.controls[idBuiltins], builtins)
 		setText(d.controls[idAdvanced], text)
 	}
-	d.invalidate()
+	if d.clientWidth > 0 && d.clientHeight > 0 {
+		d.layout(d.scale(d.clientWidth), d.scale(d.clientHeight))
+	} else {
+		d.invalidate()
+	}
 	if page == pageLogs {
 		d.updateLog(true)
 	}
@@ -568,6 +596,10 @@ func (d *desktop) command(id, notify int) {
 		d.applyCountry()
 	case idCheckExit:
 		d.requestExit()
+	case idCheckQuality:
+		d.requestQuality()
+	case idSpeedTest:
+		d.requestSpeedTest()
 	case idReconnect:
 		if d.ready && !d.stopping && !d.switching && d.send("reconnect", d.wanted.ID) {
 			d.switching = true
@@ -662,6 +694,7 @@ func (d *desktop) handle(event desktopEvent) {
 		}
 	case "speed-fallback":
 		setText(d.controls[idCountryStatus], "速度优先连接失败，已切回自动模式。")
+		setText(d.controls[idSpeedMode], "速度优先：当前已回退自动模式")
 	case "speed-fallback-error":
 		setText(d.controls[idCountryStatus], "速度模式连接失败，切换自动模式也失败，请查看日志。")
 	case "sdk-status":
@@ -677,6 +710,10 @@ func (d *desktop) handle(event desktopEvent) {
 			} else if wasConnected {
 				d.exitCurrent = false
 				d.showExit()
+				d.quality, d.qualityBusy, d.qualityFailed = nil, false, false
+				d.showQuality()
+				d.speedSample, d.speedBusy, d.speedFailed = nil, false, false
+				d.showSpeedTest()
 			}
 		}
 	case "system-on", "system-off":
@@ -699,6 +736,10 @@ func (d *desktop) handle(event desktopEvent) {
 		if event.Kind == "location" {
 			setText(d.controls[idCountryStatus], "正在验证 "+displayExit(d.wanted)+" 的出口。")
 			d.exit = exitObservation{}
+			d.quality, d.qualityBusy, d.qualityFailed = nil, false, false
+			d.showQuality()
+			d.speedSample, d.speedBusy, d.speedFailed = nil, false, false
+			d.showSpeedTest()
 			d.exitVerifiedAt, d.lastExitProbe = time.Time{}, time.Time{}
 			d.exitProbeFailed, d.exitCurrent, d.probing = false, false, false
 			d.sdkStatus = sdkConnectionStatus{}
@@ -727,6 +768,20 @@ func (d *desktop) handle(event desktopEvent) {
 			}
 			d.showExit()
 		}
+	case "quality", "quality-error":
+		d.qualityBusy = false
+		if !d.stopping && !d.switching && d.sdkStatus.connected() {
+			d.quality = event.Quality
+			d.qualityFailed = event.Kind == "quality-error" || event.Quality == nil
+			d.showQuality()
+		}
+	case "speed", "speed-error":
+		d.speedBusy = false
+		if !d.stopping && !d.switching && d.sdkStatus.connected() {
+			d.speedSample = event.Speed
+			d.speedFailed = event.Kind == "speed-error" || event.Speed == nil
+			d.showSpeedTest()
+		}
 	case "traffic":
 		if event.Traffic != nil && !d.stopping {
 			d.traffic = *event.Traffic
@@ -747,6 +802,11 @@ func (d *desktop) handle(event desktopEvent) {
 		d.worker = nil
 		d.ready, d.stopping, d.systemBusy, d.systemOn, d.probing, d.switching = false, false, false, false, false, false
 		d.exit = exitObservation{}
+		d.quality, d.qualityBusy, d.qualityFailed = nil, false, false
+		d.showQuality()
+		d.speedSample, d.speedBusy, d.speedFailed = nil, false, false
+		d.showSpeedTest()
+		setText(d.controls[idSpeedMode], "速度优先：单出口（后量子加密关闭）")
 		d.exitVerifiedAt, d.lastExitProbe = time.Time{}, time.Time{}
 		d.exitProbeFailed, d.exitCurrent = false, false
 		d.sdkStatus = sdkConnectionStatus{}
@@ -759,7 +819,7 @@ func (d *desktop) handle(event desktopEvent) {
 			return
 		}
 		if !d.errorShown {
-			text := "已停止"
+			text := "代理已停止"
 			if event.Value != "" {
 				text = "代理已退出，请查看运行日志"
 			}
@@ -780,6 +840,38 @@ func (d *desktop) requestExit() {
 	}
 }
 
+func (d *desktop) requestQuality() {
+	if d.ready && d.sdkStatus.connected() && !d.qualityBusy && !d.speedBusy && !d.stopping && !d.switching && d.send("quality", "") {
+		d.qualityBusy, d.qualityFailed = true, false
+		d.showQuality()
+		d.updateButtons()
+	}
+}
+
+func (d *desktop) showQuality() {
+	setText(d.controls[idQualityLabel], qualityLabel(d.quality, d.qualityFailed, d.qualityBusy))
+}
+
+func (d *desktop) requestSpeedTest() {
+	if d.ready && d.sdkStatus.connected() && !d.speedBusy && !d.qualityBusy && !d.stopping && !d.switching && d.send("speed", "") {
+		d.speedBusy, d.speedFailed = true, false
+		d.showSpeedTest()
+		d.updateButtons()
+	}
+}
+
+func (d *desktop) showSpeedTest() {
+	label := "出口测速"
+	if d.speedBusy {
+		label = "测速中…"
+	} else if d.speedFailed {
+		label = "重试测速"
+	} else if d.speedSample != nil {
+		label = formatBytes(*d.speedSample) + "/s"
+	}
+	setText(d.controls[idSpeedTest], label)
+}
+
 func (d *desktop) enableRequestedSystemProxy() {
 	if d.sdkStatus.connected() && !d.stopping && !d.systemOn && !d.systemBusy && send(d.controls[idSystem], bmGet, 0, 0) == 1 {
 		d.setSystem(true)
@@ -795,6 +887,8 @@ func (d *desktop) showConnectionState() {
 	}
 	if d.systemOn {
 		text += "   ·   系统代理开启"
+	} else {
+		text += "   ·   系统代理未接入"
 	}
 	setText(d.controls[idState], text)
 }
@@ -873,6 +967,8 @@ func (d *desktop) updateButtons() {
 	enable(d.controls[idCountryApply], !d.switching && !d.stopping && (d.worker == nil || d.ready))
 	enable(d.controls[idSpeedMode], d.worker == nil && !d.stopping)
 	enable(d.controls[idCheckExit], d.ready && d.sdkStatus.connected() && !d.stopping && !d.probing && !d.switching)
+	enable(d.controls[idCheckQuality], d.ready && d.sdkStatus.connected() && !d.stopping && !d.qualityBusy && !d.speedBusy && !d.switching)
+	enable(d.controls[idSpeedTest], d.ready && d.sdkStatus.connected() && !d.stopping && !d.speedBusy && !d.qualityBusy && !d.switching)
 	enable(d.controls[idReconnect], d.ready && !d.stopping && !d.switching)
 	d.updatePortControls()
 }
